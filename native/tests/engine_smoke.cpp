@@ -210,6 +210,8 @@ int main()
         }
         Engine seed = create(root / "seed-profile");
         Engine download = create(root / "download-profile");
+        require(!settings(seed.get()).get<bool>("effective.seedingOutgoingConnections"),
+            "New sessions must disable outgoing seed connections");
         apply(download.get(), R"({"downloadLimitKB":128,"uploadLimitKB":64,"maxConnections":32,
             "maxConnectionsPerTorrent":8,"uploadSlots":4,"queueEnabled":false,"maxActiveDownloads":2,
             "maxActiveUploads":3,"maxActiveTorrents":4,"enableDHT":true,"enableLSD":true,
@@ -236,6 +238,7 @@ int main()
         require(settings(download.get()).get<int>("effective.downloadRateLimit") == 128 * 1024,
             "Invalid settings partially changed the engine");
         for (const char *invalid : {R"({"queueEnabled":"true"})", R"({"maxConnectionsPerTorrent":1})",
+            R"({"seedingOutgoingConnections":1})",
             R"({"proxyType":1,"proxyHost":"https://example.invalid"})", R"({"seedRatioLimit":-1})", R"({"peerConnectTimeout":0})", R"({"uploadSlotsPerTorrent":-1})", R"({"anonymousMode":1})"})
         {
             settingsError = nullptr;
@@ -249,6 +252,14 @@ int main()
             return firstTorrent(state).get<std::string>("state") == "seeding" && state.get<int>("listenPort") > 0;
         });
         const int seedPort = seedState.get<int>("listenPort");
+        apply(seed.get(), R"({"seedingOutgoingConnections":true})");
+        require(settings(seed.get()).get<bool>("effective.seedingOutgoingConnections"),
+            "Outgoing seed connections could not be enabled at runtime");
+        apply(seed.get(), R"({"seedingOutgoingConnections":false})");
+        const auto passive = settings(seed.get());
+        require(!passive.get<bool>("effective.seedingOutgoingConnections")
+            && passive.get<bool>("effective.incomingTCP") && passive.get<bool>("effective.incomingUTP"),
+            "Disabling outgoing seed connections must still allow incoming peers");
         const auto params = lt::load_torrent_file(torrentPath.string());
         // v1-only magnet for a hybrid torrent exercises stable IDs after metadata arrives.
         const std::string magnet = std::regex_replace(lt::make_magnet_uri(params), std::regex("&xt=urn:btmh:[^&]*"), "");
@@ -381,11 +392,12 @@ int main()
         require(readFile(root / "download/payload.bin") == payload, "Downloaded payload differs from the seed");
         char *creationError = nullptr;
         download = Engine(cbt_engine_create_configured((root / "download-profile").c_str(),
-            R"({"queueEnabled":false,"enablePeX":false,"sequentialDownloads":true,"maxConnectionsPerTorrent":8,"downloadLimitKB":22})",
+            R"({"queueEnabled":false,"enablePeX":false,"sequentialDownloads":true,"maxConnectionsPerTorrent":8,"downloadLimitKB":22,"seedingOutgoingConnections":true})",
             &creationError), cbt_engine_destroy);
         require(download != nullptr, creationError ? creationError : "Configured session creation failed");
         cbt_string_free(creationError);
         const auto startupSettings = settings(download.get());
+        require(startupSettings.get<bool>("effective.seedingOutgoingConnections"), "Startup seed policy was not applied");
         require(startupSettings.get<int>("effective.downloadRateLimit") == 22 * 1024, "Startup rate limit was not applied");
         require(startupSettings.get_child("torrents").front().second.get<bool>("sequentialDownloads")
             && !startupSettings.get_child("torrents").front().second.get<bool>("enablePeX"), "Restored torrent did not receive startup settings");

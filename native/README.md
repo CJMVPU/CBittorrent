@@ -200,6 +200,13 @@ client-identifying protocol information; it does not conceal the IP address. Pre
 sequential downloading also applies to existing tasks. Manual pauses survive
 unrelated settings changes.
 
+In Settings → BitTorrent → Seeding, outgoing peer connections for completed
+tasks are off by default, including for profiles saved before 0.8.1.
+Saving the switch updates the running session. Downloads can still initiate
+connections, and seeds still accept incoming peers and upload. If peers cannot
+reach the listening port, enabling the switch may improve upload opportunities.
+Tracker announces and DHT settings are independent of this switch.
+
 Tracker lists accept HTTP, HTTPS and UDP URLs, one per line. Saving trims blank
 lines and exact duplicates. Automatic appending is opt-in; applying the saved
 list to existing tasks is a separate action that preserves their current URLs.

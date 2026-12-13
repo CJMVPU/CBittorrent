@@ -24,7 +24,7 @@ namespace NativeEngine
             @"transportMode": @0, @"encryptionMode": @0, @"maxConnections": @200,
             @"maxConnectionsPerTorrent": @100, @"uploadSlots": @8, @"uploadSlotsPerTorrent": @0, @"peerConnectTimeout": @15, @"anonymousMode": @NO, @"queueEnabled": @YES,
             @"maxActiveDownloads": @3, @"maxActiveUploads": @5, @"maxActiveTorrents": @8,
-            @"seedRatioLimit": @0, @"seedTimeLimitMinutes": @0,
+            @"seedingOutgoingConnections": @NO, @"seedRatioLimit": @0, @"seedTimeLimitMinutes": @0,
             @"sequentialDownloads": @NO, @"preallocateFiles": @NO,
             @"proxyType": @0, @"proxyHost": @"", @"proxyPort": @1080,
             @"proxyPeers": @YES, @"proxyTrackers": @YES,
@@ -66,7 +66,8 @@ namespace NativeEngine
                 result[key] = decoded[key];
         }
         for (NSString *key in @[@"enableUPnP", @"enableNATPMP", @"enableDHT", @"enablePeX", @"enableLSD",
-            @"queueEnabled", @"sequentialDownloads", @"preallocateFiles", @"proxyPeers", @"proxyTrackers", @"autoAddTrackers", @"anonymousMode"])
+            @"queueEnabled", @"seedingOutgoingConnections", @"sequentialDownloads", @"preallocateFiles",
+            @"proxyPeers", @"proxyTrackers", @"autoAddTrackers", @"anonymousMode"])
             booleanSetting(result, key);
         integerSetting(result, @"downloadLimitKB", 0, std::numeric_limits<int>::max() / 1024);
         integerSetting(result, @"uploadLimitKB", 0, std::numeric_limits<int>::max() / 1024);
@@ -140,7 +141,7 @@ namespace NativeEngine
     lt::settings_pack initialSettings()
     {
         lt::settings_pack settings;
-        settings.set_str(lt::settings_pack::user_agent, "CBittorrent/0.8.0");
+        settings.set_str(lt::settings_pack::user_agent, "CBittorrent/0.8.1");
         settings.set_int(lt::settings_pack::alert_mask,
             static_cast<std::uint32_t>(lt::alert_category::error | lt::alert_category::storage | lt::alert_category::status));
         settings.set_int(lt::settings_pack::active_downloads, 3);
@@ -197,6 +198,7 @@ namespace NativeEngine
         settings.set_int(lt::settings_pack::active_downloads, queue ? [next[@"maxActiveDownloads"] intValue] : -1);
         settings.set_int(lt::settings_pack::active_seeds, queue ? [next[@"maxActiveUploads"] intValue] : -1);
         settings.set_int(lt::settings_pack::active_limit, queue ? [next[@"maxActiveTorrents"] intValue] : -1);
+        settings.set_bool(lt::settings_pack::seeding_outgoing_connections, [next[@"seedingOutgoingConnections"] boolValue]);
         // Our explicit pause policy persists the stop decision. Disable libtorrent's
         // implicit seed queue limits so its defaults cannot silently stop tasks sooner.
         settings.set_int(lt::settings_pack::share_ratio_limit, std::numeric_limits<int>::max());

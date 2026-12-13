@@ -201,6 +201,7 @@ char *cbt_engine_settings_json(CBTEngine *engine)
             @"uploadSlots": @(effective.get_int(lt::settings_pack::unchoke_slots_limit)),
             @"activeDownloads": @(effective.get_int(lt::settings_pack::active_downloads)),
             @"activeSeeds": @(effective.get_int(lt::settings_pack::active_seeds)),
+            @"seedingOutgoingConnections": @(effective.get_bool(lt::settings_pack::seeding_outgoing_connections)),
             @"activeTorrents": @(effective.get_int(lt::settings_pack::active_limit)),
             @"enableDHT": @(effective.get_bool(lt::settings_pack::enable_dht)),
             @"enableLSD": @(effective.get_bool(lt::settings_pack::enable_lsd)),

@@ -23,7 +23,7 @@ struct UITest {
         traffic.totalDownloaded = 999
         precondition(StatusBarPresentation.ratio(traffic) == "0.25", "Ratio must use history, not session totals")
         testMarquee()
-        try testConnectionPageAndSettings()
+        try await testConnectionPageAndSettings()
         try await testMetadataReview()
 
         let list = FlowListView(frame: NSRect(x: 0, y: 0, width: 844, height: 278))
@@ -56,7 +56,7 @@ struct UITest {
     }
 
     @MainActor
-    private static func testConnectionPageAndSettings() throws {
+    private static func testConnectionPageAndSettings() async throws {
         let effects = UIPreviewEffects()
         let settings = AppSettings()
         let store = AppStore(application: TransferApplication(engine: UIPreviewEngine(), repository: effects,
@@ -95,6 +95,20 @@ struct UITest {
         for page in ["通用", "下载", "连接", "速度", "BitTorrent", "Tracker", "高级"] {
             let button = descendants(preferences).compactMap { $0 as? ActionButton }.first { $0.title == page }!
             button.performClick(nil)
+            if page == "BitTorrent" {
+                let controls = descendants(preferences)
+                let toggle = controls.compactMap { $0 as? NSSwitch }.first { $0.accessibilityLabel() == "做种时主动连接其他节点" }!
+                let save = controls.compactMap { $0 as? ActionButton }.first { $0.title == "保存设置" }!
+                precondition(toggle.state == .off && toggle.isEnabled)
+                for enabled in [true, false] {
+                    toggle.state = enabled ? .on : .off
+                    toggle.sendAction(toggle.action, to: toggle.target)
+                    precondition(save.isEnabled && store.settings.seedingOutgoingConnections != enabled)
+                    save.performClick(nil)
+                    for _ in 0..<100 where !toggle.isEnabled { try await Task.sleep(nanoseconds: 10_000_000) }
+                    precondition(toggle.isEnabled && store.settings.seedingOutgoingConnections == enabled)
+                }
+            }
             for field in descendants(preferences).compactMap({ $0 as? NSTextField }) {
                 if let parent = field.superview {
                     precondition(field.frame.minX >= 0 && field.frame.maxX <= parent.bounds.width + 1,

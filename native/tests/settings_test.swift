@@ -15,6 +15,9 @@ struct SettingsTests {
         var configured = migrated
         try expect(migrated.uploadSlotsPerTorrent == 0 && migrated.peerConnectTimeout == 15 && !migrated.anonymousMode,
                    "New connection settings changed legacy behavior")
+        try expect(!AppSettings().seedingOutgoingConnections && !migrated.seedingOutgoingConnections,
+                   "New and legacy profiles must default to passive seeding")
+        configured.seedingOutgoingConnections = true
         configured.uploadSlotsPerTorrent = 4
         configured.peerConnectTimeout = 22
         configured.anonymousMode = true

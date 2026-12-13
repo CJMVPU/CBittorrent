@@ -28,6 +28,7 @@ struct AppSettings: Codable, Equatable {
     var maxActiveDownloads: Int = 3
     var maxActiveUploads: Int = 5
     var maxActiveTorrents: Int = 8
+    var seedingOutgoingConnections: Bool = false
     var seedRatioLimit: Double = 0
     var seedTimeLimitMinutes: Int = 0
     var proxyType: Int = 0
@@ -65,6 +66,7 @@ struct AppSettings: Codable, Equatable {
         case maxActiveDownloads
         case maxActiveUploads
         case maxActiveTorrents
+        case seedingOutgoingConnections
         case seedRatioLimit
         case seedTimeLimitMinutes
         case proxyType
@@ -104,6 +106,7 @@ struct AppSettings: Codable, Equatable {
         maxActiveDownloads = try values.decodeIfPresent(Int.self, forKey: .maxActiveDownloads) ?? maxActiveDownloads
         maxActiveUploads = try values.decodeIfPresent(Int.self, forKey: .maxActiveUploads) ?? maxActiveUploads
         maxActiveTorrents = try values.decodeIfPresent(Int.self, forKey: .maxActiveTorrents) ?? maxActiveTorrents
+        seedingOutgoingConnections = try values.decodeIfPresent(Bool.self, forKey: .seedingOutgoingConnections) ?? seedingOutgoingConnections
         seedRatioLimit = try values.decodeIfPresent(Double.self, forKey: .seedRatioLimit) ?? seedRatioLimit
         seedTimeLimitMinutes = try values.decodeIfPresent(Int.self, forKey: .seedTimeLimitMinutes) ?? seedTimeLimitMinutes
         proxyType = try values.decodeIfPresent(Int.self, forKey: .proxyType) ?? proxyType

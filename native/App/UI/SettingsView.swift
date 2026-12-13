@@ -209,7 +209,9 @@ final class SettingsView: SurfaceView, NSTextFieldDelegate, NSTextViewDelegate {
                     queueControls.append(integer("最大活动上传数", key: \.maxActiveUploads, unit: "个任务", in: box, y: &row))
                     queueControls.append(integer("最大活动任务总数", key: \.maxActiveTorrents, unit: "个任务", in: box, y: &row))
                 }
-                group("做种停止条件", in: document, y: &y) { box, row in
+                group("做种", in: document, y: &y) { box, row in
+                    toggle("做种时主动连接其他节点", detail: "关闭后，已完成的任务仍可接受连接并上传。若外部节点无法连入，上传机会会减少。下载中的任务不受影响。",
+                           key: \.seedingOutgoingConnections, in: box, y: &row)
                     decimal("分享率达到", detail: "0 为不限；达到任一启用的条件即停止做种。", key: \.seedRatioLimit, in: box, y: &row)
                     integer("做种时间达到", detail: "0 为不限，累计做种时长达到上限后停止。", key: \.seedTimeLimitMinutes, unit: "分钟", in: box, y: &row)
                 }
