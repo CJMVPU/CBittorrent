@@ -15,6 +15,16 @@ struct TrackerSnapshot: Codable {
     var message: String?
 }
 
+struct ConnectionActivity: Codable {
+    var limit: Int
+    var globalConnections: Int
+    var globalLimit: Int
+    var coolingEstimate: Int
+    var estimateCapped: Bool
+    var failures: Int
+    var disconnects: Int
+}
+
 struct TorrentSnapshot: Codable, Identifiable {
     var id: String
     var name: String
@@ -34,6 +44,7 @@ struct TorrentSnapshot: Codable, Identifiable {
     var files: [TorrentFileSnapshot]
     var trackers: [TrackerSnapshot]
     var connections: [PeerSnapshot]?
+    var connectionActivity: ConnectionActivity?
     var metadataReady: Bool?
 }
 

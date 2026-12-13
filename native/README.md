@@ -195,7 +195,7 @@ draft. Numeric values use a shared 260pt input column. Zero means automatic for
 the listen port and unlimited for rate, connection, upload-slot and seeding caps.
 Queue counts must be positive. Per-task upload slots use 0 for unlimited and
 remain subject to the global slot limit. TCP connection establishment timeout
-accepts 1–120 seconds (default 15). Anonymous mode is opt-in and reduces
+accepts 1–120 seconds (default 8). Anonymous mode is opt-in and reduces
 client-identifying protocol information; it does not conceal the IP address. Preallocation applies only to newly added tasks;
 sequential downloading also applies to existing tasks. Manual pauses survive
 unrelated settings changes.
@@ -206,6 +206,29 @@ Saving the switch updates the running session. Downloads can still initiate
 connections, and seeds still accept incoming peers and upload. If peers cannot
 reach the listening port, enabling the switch may improve upload opportunities.
 Tracker announces and DHT settings are independent of this switch.
+
+### Connection recovery and retries (0.8.2)
+
+Connection settings apply to all tasks. Existing saved values, including
+an explicit 15-second TCP timeout, survive upgrades. Missing keys use the
+defaults below. The global and per-task connection limits remain 200 and 100.
+
+| Setting | Default | Range |
+| --- | ---: | --- |
+| Outgoing peer attempts per second | 5 | 1–200 |
+| TCP connection timeout base | 8 s | 1–120 s |
+| BitTorrent handshake timeout | 6 s | 1–120 s |
+| Reconnect interval base | 120 s | 1–3600 s |
+| Failure threshold | 2 | 1–10 |
+| Mutual disinterest timeout | 120 s | 1–3600 s |
+| Close redundant connections | On | On / Off |
+
+The session schedules new connections without the extra first-tracker
+burst. Libtorrent owns failure counts and retry timing. Protocol fallback
+can retry sooner, and rediscovery can make a failed peer eligible again.
+When connection slots are scarce, the engine can reclaim peers that have
+remained mutually uninterested. A zero payload rate alone does not qualify.
+The separate 120-second peer communication timeout remains unchanged.
 
 Tracker lists accept HTTP, HTTPS and UDP URLs, one per line. Saving trims blank
 lines and exact duplicates. Automatic appending is opt-in; applying the saved
@@ -243,6 +266,16 @@ every two seconds only while visible; ordinary list snapshots do
 not enumerate peers. IPv6 endpoints use brackets. No reverse DNS, geolocation or
 third-party lookup service is used. Connection addresses are not persisted.
 Tracker details show current announce status and the last available error/warning.
+
+The connection page shows the latest session sample (connected plus half-open)
+and task counts before filtering. Transferring peers have a positive payload
+rate in either direction. The rolling 60-second disconnect count includes
+connect errors and handshake timeouts shown as failures. These counts reflect
+received disconnect alerts. The cooldown estimate counts distinct failed
+endpoints observed within one base interval, dropping observed reconnects.
+Libtorrent does not expose the exact retry queue. The estimate is zero for
+paused tasks and passive seeds. Only in-memory hashes are retained, capped at
+2,048 per task. Removing a task discards its diagnostic history.
 
 ## Settings coverage review (0.7.0)
 

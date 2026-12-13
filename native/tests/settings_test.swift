@@ -13,13 +13,23 @@ struct SettingsTests {
         try expect(migrated.enableDHT && migrated.queueEnabled && migrated.listenPort == 0 && !migrated.autoAddTrackers && migrated.defaultTrackers.isEmpty,
                    "New setting defaults did not populate")
         var configured = migrated
-        try expect(migrated.uploadSlotsPerTorrent == 0 && migrated.peerConnectTimeout == 15 && !migrated.anonymousMode,
-                   "New connection settings changed legacy behavior")
+        try expect(migrated.uploadSlotsPerTorrent == 0 && migrated.peerConnectTimeout == 8 && !migrated.anonymousMode
+                   && migrated.connectionSpeed == 5 && migrated.handshakeTimeout == 6 && migrated.minReconnectTime == 120
+                   && migrated.maxFailCount == 2 && migrated.inactivityTimeout == 120 && migrated.closeRedundantConnections,
+                   "Missing connection settings did not inherit the new defaults")
+        let saved = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"peerConnectTimeout":15}"#.utf8))
+        try expect(saved.peerConnectTimeout == 15, "Existing explicit timeout was overwritten")
         try expect(!AppSettings().seedingOutgoingConnections && !migrated.seedingOutgoingConnections,
                    "New and legacy profiles must default to passive seeding")
         configured.seedingOutgoingConnections = true
         configured.uploadSlotsPerTorrent = 4
         configured.peerConnectTimeout = 22
+        configured.connectionSpeed = 10
+        configured.handshakeTimeout = 11
+        configured.minReconnectTime = 180
+        configured.maxFailCount = 5
+        configured.inactivityTimeout = 300
+        configured.closeRedundantConnections = false
         configured.anonymousMode = true
         configured.listenPort = 50123
         configured.enableDHT = false
@@ -36,6 +46,9 @@ struct SettingsTests {
         try expect(decoded == normalized, "Expanded settings did not round-trip")
         let invalid: [(inout AppSettings) -> Void] = [
             { $0.peerConnectTimeout = 0 }, { $0.peerConnectTimeout = 121 }, { $0.uploadSlotsPerTorrent = -1 },
+            { $0.connectionSpeed = 0 }, { $0.connectionSpeed = 201 }, { $0.handshakeTimeout = 0 },
+            { $0.handshakeTimeout = 121 }, { $0.minReconnectTime = 0 }, { $0.minReconnectTime = 3601 },
+            { $0.maxFailCount = 0 }, { $0.maxFailCount = 11 }, { $0.inactivityTimeout = 0 }, { $0.inactivityTimeout = 3601 },
             { $0.listenPort = 65536 }, { $0.downloadLimitKB = -1 },
             { $0.uploadLimitKB = Int.max }, { $0.maxConnections = 1 },
             { $0.maxActiveDownloads = 0 }, { $0.seedRatioLimit = .nan },

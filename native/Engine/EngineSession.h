@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CBTEngine.h"
+#include "ConnectionActivity.h"
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -47,10 +48,13 @@ struct CBTEngine
     std::set<lt::torrent_handle> pendingSaves;
     std::set<lt::torrent_handle> dirtyHandles;
     std::map<lt::torrent_handle, std::string> torrentIDs;
+    std::map<lt::torrent_handle, NativeEngine::ConnectionActivity> connectionActivity;
+    lt::time_point lastActivityCleanup {};
     std::map<std::string, lt::torrent_handle> handlesByID;
     std::set<lt::torrent_handle> removedHandles;
     std::vector<std::string> errors;
     int dhtNodes = 0;
+    int64_t globalConnections = -1;
     int64_t totalDownloaded = 0;
     int64_t totalUploaded = 0;
     int64_t historicalDownloaded = 0;

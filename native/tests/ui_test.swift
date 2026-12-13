@@ -69,6 +69,8 @@ struct UITest {
             downloadChoked: true, sources: ["DHT"])
         precondition(peer.endpoint == "[2001:db8::1]:6881", "IPv6 endpoint must be unambiguous")
         torrent.connections = [peer]
+        torrent.connectionActivity = ConnectionActivity(limit: 100, globalConnections: 46, globalLimit: 200,
+                                                        coolingEstimate: 7, estimateCapped: false, failures: 3, disconnects: 5)
         let view = PeerDetailView(torrent: torrent, store: store)
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
         let nodes = descendants(view)
@@ -83,6 +85,8 @@ struct UITest {
         table.selectRowIndexes([0], byExtendingSelection: false)
         let text = nodes.compactMap { $0 as? NSTextField }.map(\.stringValue).joined(separator: " ")
         precondition(text.contains("仅握手混淆") && text.contains("DHT") && text.contains("[::1]:1234"))
+        precondition(text.contains("全局 46/200") && text.contains("任务连接 1/100") && text.contains("传输中 1") && text.contains("冷却估算 7"))
+        precondition(text.contains("失败 3") && text.contains("断开 5"))
         let search = nodes.compactMap { $0 as? NSSearchField }.first!
         search.stringValue = "no-match"
         search.sendAction(search.action, to: search.target)
@@ -95,6 +99,23 @@ struct UITest {
         for page in ["通用", "下载", "连接", "速度", "BitTorrent", "Tracker", "高级"] {
             let button = descendants(preferences).compactMap { $0 as? ActionButton }.first { $0.title == page }!
             button.performClick(nil)
+            if page == "连接" {
+                let controls = descendants(preferences)
+                let fields = controls.compactMap { $0 as? NSTextField }.filter { $0.isEditable }
+                let expected = ["每秒新建连接上限": "5", "连接建立超时": "8", "协议握手超时": "6",
+                                "重连基础间隔": "120", "连续失败次数上限": "2", "无传输需求超时": "120"]
+                for (title, value) in expected {
+                    precondition(fields.contains { $0.accessibilityLabel() == title && $0.stringValue == value })
+                }
+                let toggle = controls.compactMap { $0 as? NSSwitch }.first { $0.accessibilityLabel() == "自动关闭冗余连接" }!
+                precondition(toggle.state == .on)
+                fields.first { $0.accessibilityLabel() == "每秒新建连接上限" }!.stringValue = "7"
+                toggle.state = .off
+                toggle.sendAction(toggle.action, to: toggle.target)
+                controls.compactMap { $0 as? ActionButton }.first { $0.title == "保存设置" }!.performClick(nil)
+                for _ in 0..<100 where !toggle.isEnabled { try await Task.sleep(nanoseconds: 10_000_000) }
+                precondition(store.settings.connectionSpeed == 7 && !store.settings.closeRedundantConnections)
+            }
             if page == "BitTorrent" {
                 let controls = descendants(preferences)
                 let toggle = controls.compactMap { $0 as? NSSwitch }.first { $0.accessibilityLabel() == "做种时主动连接其他节点" }!

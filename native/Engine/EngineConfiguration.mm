@@ -22,7 +22,9 @@ namespace NativeEngine
         return @{@"downloadLimitKB": @0, @"uploadLimitKB": @0, @"listenPort": @0,
             @"enableUPnP": @YES, @"enableNATPMP": @YES, @"enableDHT": @YES, @"enablePeX": @YES, @"enableLSD": @YES,
             @"transportMode": @0, @"encryptionMode": @0, @"maxConnections": @200,
-            @"maxConnectionsPerTorrent": @100, @"uploadSlots": @8, @"uploadSlotsPerTorrent": @0, @"peerConnectTimeout": @15, @"anonymousMode": @NO, @"queueEnabled": @YES,
+            @"maxConnectionsPerTorrent": @100, @"uploadSlots": @8, @"uploadSlotsPerTorrent": @0, @"peerConnectTimeout": @8, @"anonymousMode": @NO, @"queueEnabled": @YES,
+            @"connectionSpeed": @5, @"handshakeTimeout": @6, @"minReconnectTime": @120,
+            @"maxFailCount": @2, @"inactivityTimeout": @120, @"closeRedundantConnections": @YES,
             @"maxActiveDownloads": @3, @"maxActiveUploads": @5, @"maxActiveTorrents": @8,
             @"seedingOutgoingConnections": @NO, @"seedRatioLimit": @0, @"seedTimeLimitMinutes": @0,
             @"sequentialDownloads": @NO, @"preallocateFiles": @NO,
@@ -66,7 +68,7 @@ namespace NativeEngine
                 result[key] = decoded[key];
         }
         for (NSString *key in @[@"enableUPnP", @"enableNATPMP", @"enableDHT", @"enablePeX", @"enableLSD",
-            @"queueEnabled", @"seedingOutgoingConnections", @"sequentialDownloads", @"preallocateFiles",
+            @"queueEnabled", @"seedingOutgoingConnections", @"closeRedundantConnections", @"sequentialDownloads", @"preallocateFiles",
             @"proxyPeers", @"proxyTrackers", @"autoAddTrackers", @"anonymousMode"])
             booleanSetting(result, key);
         integerSetting(result, @"downloadLimitKB", 0, std::numeric_limits<int>::max() / 1024);
@@ -81,6 +83,11 @@ namespace NativeEngine
         }
         integerSetting(result, @"uploadSlotsPerTorrent", 0, std::numeric_limits<int>::max());
         integerSetting(result, @"peerConnectTimeout", 1, 120);
+        integerSetting(result, @"connectionSpeed", 1, 200);
+        integerSetting(result, @"handshakeTimeout", 1, 120);
+        integerSetting(result, @"minReconnectTime", 1, 3600);
+        integerSetting(result, @"maxFailCount", 1, 10);
+        integerSetting(result, @"inactivityTimeout", 1, 3600);
         integerSetting(result, @"uploadSlots", 0, std::numeric_limits<int>::max());
         for (NSString *key in @[@"maxActiveDownloads", @"maxActiveUploads", @"maxActiveTorrents"])
             integerSetting(result, key, 1, std::numeric_limits<int>::max());
@@ -141,9 +148,10 @@ namespace NativeEngine
     lt::settings_pack initialSettings()
     {
         lt::settings_pack settings;
-        settings.set_str(lt::settings_pack::user_agent, "CBittorrent/0.8.1");
+        settings.set_str(lt::settings_pack::user_agent, "CBittorrent/0.8.2");
         settings.set_int(lt::settings_pack::alert_mask,
-            static_cast<std::uint32_t>(lt::alert_category::error | lt::alert_category::storage | lt::alert_category::status));
+            static_cast<std::uint32_t>(lt::alert_category::error | lt::alert_category::storage
+                | lt::alert_category::status | lt::alert_category::connect));
         settings.set_int(lt::settings_pack::active_downloads, 3);
         settings.set_int(lt::settings_pack::active_seeds, 5);
         settings.set_int(lt::settings_pack::active_limit, 8);
@@ -190,6 +198,15 @@ namespace NativeEngine
         const int connections = [next[@"maxConnections"] intValue];
         settings.set_int(lt::settings_pack::connections_limit, connections == 0 ? std::numeric_limits<int>::max() : connections);
         settings.set_int(lt::settings_pack::peer_connect_timeout, [next[@"peerConnectTimeout"] intValue]);
+        settings.set_int(lt::settings_pack::connection_speed, [next[@"connectionSpeed"] intValue]);
+        // New torrents must share the session scheduler instead of opening an
+        // additional burst of connections on their first tracker response.
+        settings.set_int(lt::settings_pack::torrent_connect_boost, 0);
+        settings.set_int(lt::settings_pack::handshake_timeout, [next[@"handshakeTimeout"] intValue]);
+        settings.set_int(lt::settings_pack::min_reconnect_time, [next[@"minReconnectTime"] intValue]);
+        settings.set_int(lt::settings_pack::max_failcount, [next[@"maxFailCount"] intValue]);
+        settings.set_int(lt::settings_pack::inactivity_timeout, [next[@"inactivityTimeout"] intValue]);
+        settings.set_bool(lt::settings_pack::close_redundant_connections, [next[@"closeRedundantConnections"] boolValue]);
         settings.set_bool(lt::settings_pack::anonymous_mode, [next[@"anonymousMode"] boolValue]);
         const int slots = [next[@"uploadSlots"] intValue];
         settings.set_int(lt::settings_pack::unchoke_slots_limit, slots == 0 ? -1 : slots);

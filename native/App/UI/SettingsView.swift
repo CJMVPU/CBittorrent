@@ -7,7 +7,7 @@ final class SettingsView: SurfaceView, NSTextFieldDelegate, NSTextViewDelegate {
         var title: String { ["通用", "下载", "连接", "速度", "BitTorrent", "Tracker", "高级"][rawValue] }
         var symbol: String { ["slider.horizontal.3", "arrow.down.to.line", "network", "speedometer", "point.3.connected.trianglepath.dotted", "link", "gearshape.2"][rawValue] }
         var subtitle: String {
-            ["窗口行为与完成提醒", "保存位置与新任务的默认行为", "监听端口、端口映射与连接数量", "全局传输速度与上传并发", "节点发现、加密、任务队列与做种目标", "默认地址列表与任务自动追加", "传输协议与代理连接"][rawValue]
+            ["窗口行为与完成提醒", "保存位置与新任务的默认行为", "监听端口、连接数量、回收与重试", "全局传输速度与上传并发", "节点发现、加密、任务队列与做种目标", "默认地址列表与任务自动追加", "传输协议与代理连接"][rawValue]
         }
     }
 
@@ -184,8 +184,23 @@ final class SettingsView: SurfaceView, NSTextFieldDelegate, NSTextViewDelegate {
                 }
                 group("连接数量", in: document, y: &y) { box, row in
                     integer("全局最大连接数", detail: "0 表示不限。", key: \.maxConnections, unit: "个连接", in: box, y: &row)
-                    integer("连接建立超时", detail: "TCP 节点连接尝试的等待时间，范围 1–120 秒。", key: \.peerConnectTimeout, unit: "秒", in: box, y: &row)
                     integer("每个任务最大连接数", detail: "0 表示不限。", key: \.maxConnectionsPerTorrent, unit: "个连接", in: box, y: &row)
+                }
+                group("连接回收与重试", in: document, y: &y) { box, row in
+                    integer("每秒新建连接上限", detail: "所有任务共用，范围 1–200 次。降低上限可以减少短时间内的连接尝试。",
+                            key: \.connectionSpeed, unit: "次/秒", in: box, y: &row)
+                    integer("连接建立超时", detail: "TCP 建连的基础等待时间，范围 1–120 秒。失败后重试可能等待更久。",
+                            key: \.peerConnectTimeout, unit: "秒", in: box, y: &row)
+                    integer("协议握手超时", detail: "连接建立后等待 BT 握手的时间，范围 1–120 秒。",
+                            key: \.handshakeTimeout, unit: "秒", in: box, y: &row)
+                    integer("重连基础间隔", detail: "范围 1–3600 秒。连续失败会延长等待时间，协议兼容性重试可能提前进行。",
+                            key: \.minReconnectTime, unit: "秒", in: box, y: &row)
+                    integer("连续失败次数上限", detail: "范围 1–10 次。达到上限后暂停尝试，重新发现节点后可能再次尝试。",
+                            key: \.maxFailCount, unit: "次", in: box, y: &row)
+                    integer("无传输需求超时", detail: "范围 1–3600 秒。连接数接近上限时，优先回收双方持续无需求的连接。",
+                            key: \.inactivityTimeout, unit: "秒", in: box, y: &row)
+                    toggle("自动关闭冗余连接", detail: "例如双方都已下载完成，无需继续交换文件。",
+                           key: \.closeRedundantConnections, in: box, y: &row)
                 }
             case .speed:
                 group("全局速度限制", in: document, y: &y) { box, row in

@@ -22,7 +22,13 @@ struct AppSettings: Codable, Equatable {
     var maxConnectionsPerTorrent: Int = 100
     var uploadSlots: Int = 8
     var uploadSlotsPerTorrent: Int = 0
-    var peerConnectTimeout: Int = 15
+    var peerConnectTimeout: Int = 8
+    var connectionSpeed: Int = 5
+    var handshakeTimeout: Int = 6
+    var minReconnectTime: Int = 120
+    var maxFailCount: Int = 2
+    var inactivityTimeout: Int = 120
+    var closeRedundantConnections: Bool = true
     var anonymousMode: Bool = false
     var queueEnabled: Bool = true
     var maxActiveDownloads: Int = 3
@@ -62,6 +68,8 @@ struct AppSettings: Codable, Equatable {
         case maxConnectionsPerTorrent
         case uploadSlots
         case uploadSlotsPerTorrent, peerConnectTimeout, anonymousMode
+        case connectionSpeed, handshakeTimeout, minReconnectTime
+        case maxFailCount, inactivityTimeout, closeRedundantConnections
         case queueEnabled
         case maxActiveDownloads
         case maxActiveUploads
@@ -101,6 +109,12 @@ struct AppSettings: Codable, Equatable {
         uploadSlots = try values.decodeIfPresent(Int.self, forKey: .uploadSlots) ?? uploadSlots
         uploadSlotsPerTorrent = try values.decodeIfPresent(Int.self, forKey: .uploadSlotsPerTorrent) ?? uploadSlotsPerTorrent
         peerConnectTimeout = try values.decodeIfPresent(Int.self, forKey: .peerConnectTimeout) ?? peerConnectTimeout
+        connectionSpeed = try values.decodeIfPresent(Int.self, forKey: .connectionSpeed) ?? connectionSpeed
+        handshakeTimeout = try values.decodeIfPresent(Int.self, forKey: .handshakeTimeout) ?? handshakeTimeout
+        minReconnectTime = try values.decodeIfPresent(Int.self, forKey: .minReconnectTime) ?? minReconnectTime
+        maxFailCount = try values.decodeIfPresent(Int.self, forKey: .maxFailCount) ?? maxFailCount
+        inactivityTimeout = try values.decodeIfPresent(Int.self, forKey: .inactivityTimeout) ?? inactivityTimeout
+        closeRedundantConnections = try values.decodeIfPresent(Bool.self, forKey: .closeRedundantConnections) ?? closeRedundantConnections
         anonymousMode = try values.decodeIfPresent(Bool.self, forKey: .anonymousMode) ?? anonymousMode
         queueEnabled = try values.decodeIfPresent(Bool.self, forKey: .queueEnabled) ?? queueEnabled
         maxActiveDownloads = try values.decodeIfPresent(Int.self, forKey: .maxActiveDownloads) ?? maxActiveDownloads
@@ -134,6 +148,11 @@ struct AppSettings: Codable, Equatable {
         try require((0...Int(Int32.max)).contains(uploadSlots), "上传槽位必须为非负整数，0 表示不限。")
         try require((0...Int(Int32.max)).contains(uploadSlotsPerTorrent), "每任务上传槽位必须为非负整数，0 表示不限。")
         try require((1...120).contains(peerConnectTimeout), "连接建立超时必须在 1 至 120 秒之间。")
+        try require((1...200).contains(connectionSpeed), "每秒新建连接上限必须在 1 至 200 之间。")
+        try require((1...120).contains(handshakeTimeout), "协议握手超时必须在 1 至 120 之间。")
+        try require((1...3600).contains(minReconnectTime), "重连基础间隔必须在 1 至 3600 之间。")
+        try require((1...10).contains(maxFailCount), "连续失败次数上限必须在 1 至 10 之间。")
+        try require((1...3600).contains(inactivityTimeout), "无传输需求超时必须在 1 至 3600 之间。")
         for value in [maxActiveDownloads, maxActiveUploads, maxActiveTorrents] {
             try require((1...Int(Int32.max)).contains(value), "队列并发数量必须为正整数。")
         }

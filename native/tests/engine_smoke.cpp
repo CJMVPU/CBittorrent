@@ -1,4 +1,9 @@
 #include "CBTEngine.h"
+#include "ConnectionActivity.h"
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -121,6 +126,54 @@ namespace
         std::ifstream input(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(input), {});
     }
+
+    void checkConnectionActivity(const fs::path &root)
+    {
+        NativeEngine::ConnectionActivity history;
+        const lt::time_point start {};
+        history.disconnected(start, 1, true);
+        history.disconnected(start + 1s, 1, true);
+        history.disconnected(start + 2s, 2, false);
+        require(history.cooling() == 1 && history.totals().failures == 2 && history.totals().disconnects == 3,
+            "Repeated failures must count events but not duplicate cooling endpoints");
+        history.connected(1);
+        require(history.cooling() == 0, "Reconnected endpoint still cooling");
+        history.disconnected(start + 3s, 3, true);
+        history.expire(start + 62s, 120s);
+        require(history.totals().disconnects == 1 && history.cooling() == 1, "Incorrect rolling minute");
+        history.expire(start + 123s, 120s);
+        require(history.empty(), "Connection history did not expire");
+
+        // A kernel listener accepts the TCP connection without responding to the BT handshake.
+        const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in local {};
+        local.sin_family = AF_INET;
+        local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t length = sizeof(local);
+        require(listener >= 0 && ::bind(listener, reinterpret_cast<sockaddr *>(&local), length) == 0
+            && ::getsockname(listener, reinterpret_cast<sockaddr *>(&local), &length) == 0
+            && ::listen(listener, 2) == 0, "Cannot prepare silent loopback peer");
+        auto client = create(root / "timeout-profile");
+        apply(client.get(), R"({"queueEnabled":false,"transportMode":1,"encryptionMode":2,"handshakeTimeout":1})");
+        call([&](char **error)
+        {
+            return cbt_engine_add(client.get(), "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                root.c_str(), 0, error);
+        });
+        const auto id = firstTorrent(snapshot(client.get())).get<std::string>("id");
+        call([&](char **error)
+        {
+            return cbt_engine_connect_peer(client.get(), id.c_str(), "127.0.0.1", ntohs(local.sin_port), error);
+        });
+        waitFor(client.get(), [](const pt::ptree &state)
+        {
+            const auto &task = firstTorrent(state);
+            return task.get_child("connections").empty() && task.get<int>("connectionActivity.failures") == 1
+                && task.get<int>("connectionActivity.disconnects") == 1 && task.get<int>("connectionActivity.coolingEstimate") == 1;
+        }, 10s);
+        ::close(listener);
+        std::cout << "PASS: handshake timeout released peer, rolling disconnect counts and cooldown estimate\n";
+    }
 }
 
 int main()
@@ -133,6 +186,7 @@ int main()
         char temporary[] = "/tmp/cbittorrent-engine-test.XXXXXX";
         require(::mkdtemp(temporary) != nullptr, "Cannot create test directory");
         root = temporary;
+        checkConnectionActivity(root);
         fs::create_directories(root / "seed");
         std::string payload(512 * 1024, '\0');
         for (size_t i = 0; i < payload.size(); ++i)
@@ -210,6 +264,12 @@ int main()
         }
         Engine seed = create(root / "seed-profile");
         Engine download = create(root / "download-profile");
+        const auto defaults = settings(seed.get()).get_child("effective");
+        require(defaults.get<int>("connectionSpeed") == 5 && defaults.get<int>("peerConnectTimeout") == 8
+            && defaults.get<int>("handshakeTimeout") == 6 && defaults.get<int>("minReconnectTime") == 120
+            && defaults.get<int>("maxFailCount") == 2 && defaults.get<int>("inactivityTimeout") == 120
+            && defaults.get<int>("torrentConnectBoost") == 0 && defaults.get<bool>("closeRedundantConnections"),
+            "Incorrect connection policy defaults");
         require(!settings(seed.get()).get<bool>("effective.seedingOutgoingConnections"),
             "New sessions must disable outgoing seed connections");
         apply(download.get(), R"({"downloadLimitKB":128,"uploadLimitKB":64,"maxConnections":32,
@@ -239,6 +299,8 @@ int main()
             "Invalid settings partially changed the engine");
         for (const char *invalid : {R"({"queueEnabled":"true"})", R"({"maxConnectionsPerTorrent":1})",
             R"({"seedingOutgoingConnections":1})",
+            R"({"connectionSpeed":0})", R"({"handshakeTimeout":121})", R"({"minReconnectTime":0})",
+            R"({"maxFailCount":11})", R"({"inactivityTimeout":3601})", R"({"closeRedundantConnections":1})",
             R"({"proxyType":1,"proxyHost":"https://example.invalid"})", R"({"seedRatioLimit":-1})", R"({"peerConnectTimeout":0})", R"({"uploadSlotsPerTorrent":-1})", R"({"anonymousMode":1})"})
         {
             settingsError = nullptr;
@@ -314,9 +376,17 @@ int main()
         require(taskSettings.get<bool>("sequentialDownloads") && !taskSettings.get<bool>("enablePeX")
             && !taskSettings.get<bool>("autoManaged") && taskSettings.get<int>("maxConnections") == 8,
             "New torrent did not receive global torrent settings");
-        apply(download.get(), R"({"uploadSlotsPerTorrent":3,"peerConnectTimeout":22,"anonymousMode":true})");
+        apply(download.get(), R"({"uploadSlotsPerTorrent":3,"peerConnectTimeout":22,"anonymousMode":true,
+            "connectionSpeed":7,"handshakeTimeout":9,"minReconnectTime":90,"maxFailCount":4,
+            "inactivityTimeout":180,"closeRedundantConnections":false})");
         const auto connectionSettings = settings(download.get());
         require(connectionSettings.get<int>("effective.peerConnectTimeout") == 22
+            && connectionSettings.get<int>("effective.connectionSpeed") == 7
+            && connectionSettings.get<int>("effective.handshakeTimeout") == 9
+            && connectionSettings.get<int>("effective.minReconnectTime") == 90
+            && connectionSettings.get<int>("effective.maxFailCount") == 4
+            && connectionSettings.get<int>("effective.inactivityTimeout") == 180
+            && !connectionSettings.get<bool>("effective.closeRedundantConnections")
             && connectionSettings.get<bool>("effective.anonymousMode")
             && connectionSettings.get_child("torrents").front().second.get<int>("uploadSlots") == 3,
             "Connection settings did not reach the live engine");
@@ -343,6 +413,9 @@ int main()
             return firstTorrent(state).get<std::string>("state") == "seeding";
         }, 45s);
         require(sawConnection, "No connection projection was observed during loopback transfer");
+        require(firstTorrent(completed).get<int>("connectionActivity.globalConnections") >= 0
+            && firstTorrent(completed).get<int>("connectionActivity.globalLimit") == 32
+            && firstTorrent(completed).get<int>("connectionActivity.limit") == 8, "Missing connection usage or limits");
         require(firstTorrent(completed).get<std::string>("id") == id, "Torrent ID changed after metadata acquisition");
         require(firstTorrent(completed).get<int64_t>("downloaded") == static_cast<int64_t>(payload.size()), "Downloaded byte count mismatch");
         waitFor(download.get(), [&](const pt::ptree &state)

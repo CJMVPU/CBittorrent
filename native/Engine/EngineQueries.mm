@@ -92,8 +92,19 @@ static char *snapshotJSON(CBTEngine *engine, const char *selectedID, bool includ
                             @"message": stringValue(failure)}];
                     }
                 NSMutableArray *connections = [NSMutableArray array];
+                id activity = [NSNull null];
                 if (includeDetails)
                 {
+                    const auto found = engine->connectionActivity.find(handle);
+                    const auto *history = found == engine->connectionActivity.end() ? nullptr : &found->second;
+                    const auto totals = history ? history->totals() : ConnectionActivity::Totals {};
+                    const bool canRetry = !(status.flags & lt::torrent_flags::paused)
+                        && (!status.is_finished || [engine->configuration[@"seedingOutgoingConnections"] boolValue]);
+                    const auto cooling = canRetry && history ? history->cooling() : 0;
+                    activity = @{@"limit": engine->configuration[@"maxConnectionsPerTorrent"],
+                        @"globalConnections": @(engine->globalConnections), @"globalLimit": engine->configuration[@"maxConnections"],
+                        @"coolingEstimate": @(cooling), @"estimateCapped": @(cooling == ConnectionActivity::cooldownLimit),
+                        @"failures": @(totals.failures), @"disconnects": @(totals.disconnects)};
                     std::vector<lt::peer_info> peers;
                     handle.get_peer_info(peers);
                     for (const auto &peer : peers)
@@ -132,7 +143,8 @@ static char *snapshotJSON(CBTEngine *engine, const char *selectedID, bool includ
                     @"downloadRate": @(status.download_payload_rate), @"uploadRate": @(status.upload_payload_rate),
                     @"eta": @(eta), @"ratio": @(ratio), @"peers": @(status.num_peers), @"seeds": @(status.num_seeds),
                     @"savePath": stringValue(status.save_path), @"error": stringValue(status.errc ? status.errc.message() : ""),
-                    @"metadataReady": @(status.has_metadata), @"files": files, @"trackers": trackers, @"connections": connections}];
+                    @"metadataReady": @(status.has_metadata), @"files": files, @"trackers": trackers,
+                    @"connections": connections, @"connectionActivity": activity}];
                 downloadRate += status.download_payload_rate;
                 uploadRate += status.upload_payload_rate;
             }
@@ -197,6 +209,13 @@ char *cbt_engine_settings_json(CBTEngine *engine)
             @"uploadRateLimit": @(effective.get_int(lt::settings_pack::upload_rate_limit)),
             @"connectionsLimit": @(effective.get_int(lt::settings_pack::connections_limit)),
             @"peerConnectTimeout": @(effective.get_int(lt::settings_pack::peer_connect_timeout)),
+            @"connectionSpeed": @(effective.get_int(lt::settings_pack::connection_speed)),
+            @"torrentConnectBoost": @(effective.get_int(lt::settings_pack::torrent_connect_boost)),
+            @"handshakeTimeout": @(effective.get_int(lt::settings_pack::handshake_timeout)),
+            @"minReconnectTime": @(effective.get_int(lt::settings_pack::min_reconnect_time)),
+            @"maxFailCount": @(effective.get_int(lt::settings_pack::max_failcount)),
+            @"inactivityTimeout": @(effective.get_int(lt::settings_pack::inactivity_timeout)),
+            @"closeRedundantConnections": @(effective.get_bool(lt::settings_pack::close_redundant_connections)),
             @"anonymousMode": @(effective.get_bool(lt::settings_pack::anonymous_mode)),
             @"uploadSlots": @(effective.get_int(lt::settings_pack::unchoke_slots_limit)),
             @"activeDownloads": @(effective.get_int(lt::settings_pack::active_downloads)),

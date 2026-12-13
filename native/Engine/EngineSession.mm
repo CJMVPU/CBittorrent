@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
 #include <vector>
 
@@ -216,6 +217,7 @@ void CBTEngine::applyConfiguration(NSDictionary *next)
     const lt::settings_pack settings = configurationSettings(next);
     session.apply_settings(settings);
     configuration = next;
+    lastActivityCleanup = {};
     for (const lt::torrent_handle &handle : session.get_torrents())
     {
         configureTorrent(handle);
@@ -255,7 +257,24 @@ void CBTEngine::processAlerts()
     session.pop_alerts(&alerts);
     for (const lt::alert *alert : alerts)
     {
-        if (const auto *saved = lt::alert_cast<lt::save_resume_data_alert>(alert))
+        if (const auto *closed = lt::alert_cast<lt::peer_disconnected_alert>(alert))
+        {
+            if (!torrentIDs.contains(closed->handle) || closed->ep.index() != lt::peer_alert::ip_endpoint)
+                continue;
+            // Do not count normal closes, pauses or redundant peers as failed attempts.
+            const bool failed = closed->op == lt::operation_t::connect
+                || closed->op == lt::operation_t::ssl_handshake
+                || closed->error == lt::errors::timed_out_no_handshake;
+            connectionActivity[closed->handle].disconnected(closed->timestamp(),
+                std::hash<lt::tcp::endpoint>()(std::get<lt::peer_alert::ip_endpoint>(closed->ep)), failed);
+        }
+        else if (const auto *connected = lt::alert_cast<lt::peer_connect_alert>(alert))
+        {
+            const auto activity = connectionActivity.find(connected->handle);
+            if (activity != connectionActivity.end() && connected->ep.index() == lt::peer_alert::ip_endpoint)
+                activity->second.connected(std::hash<lt::tcp::endpoint>()(std::get<lt::peer_alert::ip_endpoint>(connected->ep)));
+        }
+        else if (const auto *saved = lt::alert_cast<lt::save_resume_data_alert>(alert))
         {
             pendingSaves.erase(saved->handle);
             if (removedHandles.erase(saved->handle))
@@ -293,6 +312,10 @@ void CBTEngine::processAlerts()
             const auto counters = stats->counters();
             const int received = lt::find_metric_idx("net.recv_payload_bytes");
             const int sent = lt::find_metric_idx("net.sent_payload_bytes");
+            static const int connected = lt::find_metric_idx("peer.num_peers_connected");
+            static const int connecting = lt::find_metric_idx("peer.num_peers_half_open");
+            if (connected >= 0 && connected < counters.size() && connecting >= 0 && connecting < counters.size())
+                globalConnections = counters[connected] + counters[connecting];
             if (received >= 0 && received < counters.size())
                 totalDownloaded = counters[received];
             if (sent >= 0 && sent < counters.size())
@@ -309,6 +332,20 @@ void CBTEngine::processAlerts()
         else if (const auto *failure = lt::alert_cast<lt::listen_failed_alert>(alert))
         {
             report(failure->message());
+        }
+    }
+    const auto now = lt::clock_type::now();
+    if (now - lastActivityCleanup >= 1s)
+    {
+        lastActivityCleanup = now;
+        const auto interval = std::chrono::seconds([configuration[@"minReconnectTime"] intValue]);
+        for (auto it = connectionActivity.begin(); it != connectionActivity.end();)
+        {
+            it->second.expire(now, interval);
+            if (it->second.empty())
+                it = connectionActivity.erase(it);
+            else
+                ++it;
         }
     }
     enforceSeedLimits();

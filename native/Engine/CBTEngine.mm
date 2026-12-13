@@ -152,6 +152,7 @@ namespace
             return;
         const auto handle = state.find(id.c_str());
         state.session.remove_torrent(handle, lt::session::delete_files);
+        state.connectionActivity.erase(handle);
         state.torrentIDs.erase(handle);
         state.handlesByID.erase(id);
         state.metadataPreviews.erase(id);
@@ -266,6 +267,7 @@ int cbt_engine_remove(CBTEngine *engine, const char *torrentID, int deleteFiles,
         if (state.pendingSaves.erase(handle))
             state.removedHandles.insert(handle);
         state.dirtyHandles.erase(handle);
+        state.connectionActivity.erase(handle);
         state.handlesByID.erase(id);
         state.torrentIDs.erase(handle);
         state.session.remove_torrent(handle, deleteFiles ? lt::session::delete_files : lt::remove_flags_t{});

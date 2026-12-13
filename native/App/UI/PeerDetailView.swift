@@ -6,6 +6,8 @@ final class PeerDetailView: SurfaceView, NSTableViewDataSource, NSTableViewDeleg
     private let torrentID: String
     private let table = NSTableView()
     private let summary = Titanium.label(size: 11, color: Titanium.muted)
+    private let activity = Titanium.label(size: 11, color: Titanium.text)
+    private let recent = Titanium.label(size: 11, color: Titanium.muted)
     private let details = Titanium.label(size: 11, color: Titanium.muted)
     private let search = NSSearchField()
     private let refreshButton = ActionButton("刷新", symbol: "arrow.clockwise")
@@ -43,13 +45,20 @@ final class PeerDetailView: SurfaceView, NSTableViewDataSource, NSTableViewDeleg
         refreshButton.frame = NSRect(x: 752, y: 0, width: 92, height: 28)
         refreshButton.handler = { [weak self] in self?.lastRefresh = .distantPast; self?.refresh(manual: true) }
         addSubview(refreshButton)
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 40, width: 844, height: 266))
+        activity.frame = NSRect(x: 0, y: 36, width: 560, height: 22)
+        activity.toolTip = "全局为最近一次引擎采样，含正在建立的连接。其余为当前任务统计。冷却估算按重连基础间隔内建连失败或握手超时、尚未重新连上的节点去重，最多记录 2048 个。"
+        addSubview(activity)
+        recent.frame = NSRect(x: 560, y: 36, width: 284, height: 22)
+        recent.alignment = .right
+        recent.toolTip = "当前任务最近 60 秒的断开事件。失败包括建连错误和握手超时，也计入断开总数。"
+        addSubview(recent)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 68, width: 844, height: 238))
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder
-        table.frame = NSRect(x: 0, y: 0, width: 844, height: 266)
+        table.frame = scroll.bounds
         table.rowHeight = 28
         table.intercellSpacing = .zero
         table.usesAlternatingRowBackgroundColors = true
@@ -79,7 +88,7 @@ final class PeerDetailView: SurfaceView, NSTableViewDataSource, NSTableViewDeleg
         details.cell?.wraps = true
         details.isSelectable = true
         addSubview(details)
-        accept(torrent.connections ?? [])
+        accept(torrent)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
@@ -88,7 +97,7 @@ final class PeerDetailView: SurfaceView, NSTableViewDataSource, NSTableViewDeleg
         guard !fetching, window != nil, !isHiddenOrHasHiddenAncestor,
               Date().timeIntervalSince(lastRefresh) >= 2 else { return }
         guard store.snapshot.torrents.contains(where: { $0.id == torrentID }) else {
-            accept([])
+            accept(nil)
             summary.stringValue = "任务已移除"
             refreshButton.isEnabled = false
             return
@@ -100,7 +109,7 @@ final class PeerDetailView: SurfaceView, NSTableViewDataSource, NSTableViewDeleg
             guard let self else { return }
             self.fetching = false
             self.refreshButton.isEnabled = true
-            if let value { self.accept(value.connections ?? []) }
+            if let value { self.accept(value) }
             else {
                 self.summary.stringValue = "刷新失败 · 显示上次结果"
                 self.details.stringValue = error ?? "连接信息不可用"
@@ -108,11 +117,26 @@ final class PeerDetailView: SurfaceView, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    private func accept(_ values: [PeerSnapshot]) {
+    private func accept(_ torrent: TorrentSnapshot?) {
+        let values = torrent?.connections ?? []
         let ranks = ["connected": 0, "handshake": 1, "connecting": 2]
         peers = values.sorted {
             let left = ranks[$0.state, default: 3], right = ranks[$1.state, default: 3]
             return left == right ? $0.id < $1.id : left < right
+        }
+        if let stats = torrent?.connectionActivity {
+            let limit = stats.limit == 0 ? "不限" : String(stats.limit)
+            let globalLimit = stats.globalLimit == 0 ? "不限" : String(stats.globalLimit)
+            let total = stats.globalConnections < 0 ? "—" : String(stats.globalConnections)
+            let transferring = peers.count { $0.downloadRate > 0 || $0.uploadRate > 0 }
+            let connecting = peers.count { $0.state == "connecting" }
+            let handshakes = peers.count { $0.state == "handshake" }
+            activity.stringValue = "全局 \(total)/\(globalLimit)   任务连接 \(peers.count)/\(limit)   传输中 \(transferring)   建连中 \(connecting)   握手中 \(handshakes)"
+                + "   冷却估算 \(stats.coolingEstimate)\(stats.estimateCapped ? "+" : "")"
+            recent.stringValue = "近 60 秒   失败 \(stats.failures)   断开 \(stats.disconnects)"
+        } else {
+            activity.stringValue = ""
+            recent.stringValue = ""
         }
         filterChanged()
     }
